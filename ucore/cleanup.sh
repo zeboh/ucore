@@ -16,6 +16,18 @@ install -Dpm 0644 "$policy_source" /etc/containers/policy.json
 jq -e '.transports.docker["ghcr.io/ublue-os"] | any(.type == "sigstoreSigned")' \
     /etc/containers/policy.json >/dev/null
 
+# rpmdb access during the build leaves SQLite WAL scratch sidecars behind.
+# Shipped in the image, any rpmdb open on a host with layered packages rewrites
+# the -shm file in place through ostree's checkout hardlinks, corrupting the
+# repo content object and failing `ostree fsck`. Fold any pending WAL content
+# back into rpmdb.sqlite, then drop the sidecars.
+rpmdb_path=$(rpm -E '%_dbpath')
+if [[ -s "${rpmdb_path}/rpmdb.sqlite-wal" ]]; then
+    rpmdb --rebuilddb
+fi
+rm -f "${rpmdb_path}"/rpmdb.sqlite-{shm,wal}
+test -s "${rpmdb_path}/rpmdb.sqlite"
+
 # this currently fails on /usr/etc and /var/cache
 #bootc container lint
 ostree container commit
